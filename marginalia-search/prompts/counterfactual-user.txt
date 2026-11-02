@@ -1,0 +1,4 @@
+Question: {{question}}
+Main Query: {{main_query}}
+Previous Queries:
+{{earlier_queries}}
