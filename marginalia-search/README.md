@@ -34,12 +34,11 @@ Node 22 or newer is required (the scripts use `--env-file-if-exists`).
 
 **Branding** (`src/config.js`)
 
-- `DISPLAY_NAME`: the name in the header and browser tab. Default `"Marginalia"`.
+- `DISPLAY_NAME`: the name in the header and browser tab. Currently `"Article Search"`.
 - `DISPLAY_LOGO`: optional image path or URL. When set it replaces the name and the default mark.
   Put a file in a `public/` folder and use `'/your-logo.svg'`.
-- `REVEAL_COMPLEX_FEATURES`: `true` (default) shows the Save and Cite buttons on result cards.
-  Set to `false` to hide both buttons and the green "Open access" label. The "Open access only" filter stays.
-
+- `REVEAL_COMPLEX_FEATURES`: `true` shows the Save and Cite buttons and the green "Open access" label on result
+  cards. `false` (current) hides all three. The "Open access only" filter stays either way.
 - `DO_COUNTERFACTUAL_QUERIES`: `true` (default) shows the amber counterfactual block on every page. `false` hides it.
 - `ALWAYS_RUN_COUNTERFACTUAL_QUERIES`: only matters when `DO_COUNTERFACTUAL_QUERIES` is `false`. `true` (default)
   still runs the counterfactual AI calls and search on every page, without showing them, so both settings wait on
@@ -47,7 +46,7 @@ Node 22 or newer is required (the scripts use `--env-file-if-exists`).
 
 **Backend** (constants at the top of `server.js`)
 
-- `USE_REMOTE_PROVIDER`: `true` calls OpenAI (`OPENAI_MODEL`, default `gpt-5.5`, key in `OPENAI_API_KEY`).
+- `USE_REMOTE_PROVIDER`: `true` calls OpenAI (`OPENAI_MODEL`, currently `gpt-6-luna`, key in `OPENAI_API_KEY`).
   `false` calls a local Ollama server (`OLLAMA_MODEL`, default `gemma4`, at `OLLAMA_BASE_URL`).
   For Ollama, run `ollama pull gemma4` first.
 - `ABSTRACT_UNAVAILABLE_TEXT`: shown when OpenAlex has no abstract for a paper.
@@ -107,7 +106,7 @@ calls either. The numbers are constants at the top of `server.js` (`OPENALEX_MIN
 
 ## Interaction logging
 
-Set `LOG_DIR` in `.env` to a folder outside this project, then start each session at `/?pid=P01` (letters,
+Set `LOG_DIR` in `.env` to a folder outside this git repository, then start each session at `/?pid=P01` (letters,
 digits, `_` and `-`). Events are appended to `LOG_DIR/P01.jsonl`, one JSON object per line. The ID is remembered
 by the browser until another `?pid=` is opened, so always start the next participant with their own link. Without
 one, events go to `unassigned.jsonl`. The server prints the log folder, or `OFF`, when it starts.
@@ -124,6 +123,116 @@ one, events go to `unassigned.jsonl`. The server prints the log folder, or `OFF`
 `searchId` counts within a tab, so identify a search by `tabId` and `searchId` together. Sort a tab's events by
 `seq`: requests can reach the server out of order. Links opened from the right-click menu are not recorded.
 
+## Running a participant study
+
+### One-time setup
+
+1. Run `npm ci`.
+2. In `.env`, set a working `OPENAI_API_KEY` and an absolute `LOG_DIR` **outside the git repository**, for example
+   `LOG_DIR=G:/study-logs`. The server only rejects folders inside `marginalia-search`, so another folder in the
+   repository is accepted, and could be committed.
+3. Give each participant a pseudonymous ID. Keep the list linking names to IDs somewhere else. IDs that differ only
+   in capitals share one file on Windows.
+
+### Choosing the condition
+
+Set these in `src/config.js`, then run `npm run build` and refresh any open page. Do not rebuild during a session.
+
+| Condition | `DO_COUNTERFACTUAL_QUERIES` | `ALWAYS_RUN_COUNTERFACTUAL_QUERIES` |
+| --- | --- | --- |
+| Counterfactuals shown | `true` | either |
+| Control, with matching waits | `false` | `true` |
+| Control, without matching waits | `false` | `false` |
+
+- **The logs do not record the condition.** Write it down for each participant.
+- A hidden counterfactual that fails can change the wait. It is logged as a `search_error` with `hidden: true`.
+- One build has one condition. To run both at once, use two copies of the project with different `PORT` values.
+  They do not share the OpenAlex limit (4 requests per second each), so OpenAlex may return more 429 errors.
+- Keep the AI model and the files in `prompts/` unchanged for the whole study, or record what each participant used.
+
+### Before each session
+
+1. Run `npm start`, not `npm run dev`. Check that it prints the log folder rather than `Interaction logs: OFF`:
+   with logging off, the app looks normal but nothing is saved.
+2. Open `/?pid=TEST`, build a query and click a result. This also checks the OpenAI key.
+3. Check that `TEST.jsonl` in the log folder has new lines, then delete that file.
+
+### During a session
+
+- Start every participant with their own link, such as `http://localhost:3000/?pid=P01`.
+- Ask participants not to use "Open in new tab" from the right-click menu on results: those openings are not logged.
+- Afterwards, check that the participant's file has events and that `unassigned.jsonl` has no new ones.
+
+### Two participants at once
+
+One server process can handle both. Each participant needs a separate device or a separate browser profile. Two
+windows of one profile, including two incognito windows, share the stored ID, so new tabs can be logged under the
+wrong participant. Run a single server process (no cluster mode): each has its own cache and OpenAlex limit.
+
+**On a lab network:**
+
+1. Allow Node through the firewall, on private networks only.
+2. Find the computer's address (`ipconfig` on Windows).
+3. Open `http://<address>:3000/?pid=P01` and `http://<address>:3000/?pid=P02` on the two devices.
+
+This is unencrypted and has no password. Anyone on the network could use your OpenAI credit or write log entries,
+so use a network you control.
+
+**Over the internet:** put HTTPS and a password in front of the app, which has neither. For example, with Caddy:
+
+```
+study.example.ca {
+  basic_auth {
+    participant <output of: caddy hash-password>
+  }
+  reverse_proxy localhost:3000
+}
+```
+
+The app listens on every network interface, so also block port 3000 from outside. Random IDs (`k7Qm2x`) are harder
+to guess or mistype than `P01`.
+
+### Participant data
+
+- The app does not log IP addresses or browser details, but **a proxy or hosting provider might**. Queries and `pid`
+  are in the addresses, so an ordinary access log stores them beside the IP address. Caddy keeps no access log
+  unless told to.
+- Participants' text can identify them. Questions and queries go to OpenAI (unless you use Ollama) and queries go to
+  OpenAlex, in the control condition too. Check that your ethics approval and consent form cover this, and where
+  the logs are stored.
+- Limit who can open the log folder, and back it up securely.
+
+### Analysing the logs
+
+- All times are UTC. Compare participants by `serverTime`; measure time within a tab by `clientTime`.
+- `prompt` is whatever was in the question box, so it may not match a typed query.
+- "Use as main search" opens a new tab with its own `tabId`, default filters and sort, and the **AI-written**
+  counterfactual question as its `prompt`. Building from it unedited logs that text in `build_submitted`.
+- Count these hand-offs from `search` events with source `counterfactual` and navigation `navigate`. This includes
+  links opened from the right-click menu, which have no `new_tab_opened`. The log does not say which tab opened
+  which, so match them by query and time.
+- The amber papers usually reappear near the top of the new tab's results.
+- `results_shown` has `counterfactual: null` when counterfactuals are hidden and also when one failed. A failure has
+  a `search_error` as well.
+- A `search` with no `results_shown` failed, was replaced by a newer search, or was left before it finished.
+
+Wait time for each search, with pandas:
+
+```python
+import pandas as pd
+
+log = pd.read_json('P01.jsonl', lines=True)
+log['time'] = pd.to_datetime(log['clientTime'])
+log['searchId'] = log['data'].map(lambda data: data.get('searchId'))
+key = ['pid', 'tabId', 'searchId']
+start = log[log['event'] == 'search'].set_index(key)['time']
+shown = log[log['event'] == 'results_shown'].set_index(key)['time']
+wait_seconds = (shown - start).dt.total_seconds()
+```
+
+This starts when the search does, so it leaves out the AI call made by "Build query". Measure from `build_submitted`
+to include it.
+
 ## Demo mode
 
 `npm run demo` (or `--demo`) serves canned queries and five sample papers with no AI or network calls. The
@@ -133,5 +242,4 @@ only by that flag. It is never a fallback: if OpenAlex or the AI is unreachable,
 ## Notes
 
 - ESLint is pinned to version 9 because `eslint-plugin-react` does not support ESLint 10 yet.
-- The OpenAI model id `gpt-5.5` and the Ollama tag `gemma4` were confirmed from secondary sources only.
-  If either is wrong for your account, change the constant in `server.js`.
+- If the OpenAI model id or the Ollama tag is not available to you, change the constant in `server.js`.
