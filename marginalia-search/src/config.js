@@ -14,3 +14,6 @@ export const DISPLAY_LOGO = '';
 // OpenAlex searches, and no amber block. Does not affect the "Use as main search"
 // hand-off from an existing link.
 export const DO_COUNTERFACTUAL_QUERIES = true;
+
+// Result-card actions. Set to false to hide the Save and Cite buttons.
+export const SHOW_SAVE_AND_CITE_BUTTONS = false;

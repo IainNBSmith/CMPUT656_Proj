@@ -138,6 +138,109 @@ a:hover {
   cursor: pointer;
 }
 
+/* ---------- Split buttons: main button + "open in a new tab" arrow ---------- */
+
+.split-button {
+  display: flex;
+  flex: none;
+}
+
+/* Square the corners where the two buttons meet */
+.split-button > button:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.split-button > .open-tab {
+  width: 44px;
+  min-width: 44px;
+  padding: 0;
+  justify-content: center;
+  font-size: 18px;
+  line-height: 1;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+/* Same fill as the main button, with a thin divider on the join */
+.ai-form .split-button > .open-tab {
+  background: var(--gold);
+  color: var(--ink);
+  border-left: 1px solid rgba(0, 0, 0, 0.25);
+}
+
+.search-form .split-button > .open-tab {
+  background: var(--accent);
+  color: #fff;
+  border-left: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+.split-button > .open-tab:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.split-button > button:disabled {
+  opacity: 0.6;
+}
+
+.ai-form .split-button > .open-tab:disabled,
+.search-form .split-button > .open-tab:disabled {
+  cursor: not-allowed;
+}
+
+.split-button > button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
+
+/* ---------- "Open in a new tab" arrows ---------- */
+
+.ai-form .open-tab,
+.search-form .open-tab {
+  width: 48px;
+  min-width: 48px;
+  padding: 0;
+  justify-content: center;
+  font-size: 20px;
+  line-height: 1;
+}
+
+/* On the dark AI band: gold outline, transparent inside */
+.ai-form .open-tab {
+  background: transparent;
+  color: var(--gold);
+  border: 1.5px solid var(--gold);
+}
+
+.ai-form .open-tab:hover:not(:disabled) {
+  background: var(--gold);
+  color: var(--ink);
+}
+
+/* In the header: accent outline, transparent inside */
+.search-form .open-tab {
+  background: transparent;
+  color: var(--accent);
+  border: 1.5px solid var(--accent);
+}
+
+.search-form .open-tab:hover:not(:disabled) {
+  background: var(--accent);
+  color: #fff;
+}
+
+.ai-form .open-tab:disabled,
+.search-form .open-tab:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ai-form .open-tab:focus-visible,
+.search-form .open-tab:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
 .ai-form button:disabled {
   opacity: 0.6;
   cursor: progress;

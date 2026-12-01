@@ -380,7 +380,7 @@ async function searchOpenAlex({ q, page, perPage, sort, from, to, types, openAcc
   // The query is sent exactly as written: no translation of AND / OR syntax.
   url.searchParams.set('search.title_abstract_keywords', q);  // changed to title abstract keywords
 
-  const filters = [];
+  const filters = ['has_abstract:true', 'language:en'];
   if (from !== undefined && to !== undefined) filters.push(`publication_year:${from}-${to}`);
   else if (from !== undefined) filters.push(`publication_year:>${from - 1}`);
   else if (to !== undefined) filters.push(`publication_year:<${to + 1}`);

@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DISPLAY_LOGO, DISPLAY_NAME, DO_COUNTERFACTUAL_QUERIES } from './config.js';
+import {
+  DISPLAY_LOGO,
+  DISPLAY_NAME,
+  DO_COUNTERFACTUAL_QUERIES,
+  SHOW_SAVE_AND_CITE_BUTTONS,
+} from './config.js';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -40,6 +45,7 @@ const ORIGIN_LABELS = {
 const URL_PARAMS = new URLSearchParams(window.location.search);
 const URL_QUERY = URL_PARAMS.get('q')?.trim() ?? '';
 const URL_PROMPT = (URL_PARAMS.get('prompt')?.trim() ?? '').slice(0, 1000);
+const URL_BUILD = (URL_PARAMS.get('build')?.trim() ?? '').slice(0, 1000);
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -205,7 +211,7 @@ function QueryStrip({ label, query }) {
   );
 }
 
-function AiBand({ prompt, onPromptChange, onBuild, building, error, activeQuery, origin }) {
+function AiBand({ prompt, onPromptChange, onBuild, onBuildInTab, building, error, activeQuery, origin }) {
   return (
     <section className="ai-band" aria-labelledby="ai-title">
       <div className="container">
@@ -223,10 +229,22 @@ function AiBand({ prompt, onPromptChange, onBuild, building, error, activeQuery,
             placeholder={PROMPT_PLACEHOLDER}
             onChange={(event) => onPromptChange(event.target.value)}
           />
-          <button type="submit" disabled={building || prompt.trim().length < 3}>
-            <SparkIcon />
-            {building ? 'Building…' : 'Build query'}
-          </button>
+          <span className="split-button">
+  <button type="submit" disabled={building || prompt.trim().length < 3}>
+    <SparkIcon />
+    {building ? 'Building…' : 'Build query'}
+  </button>
+  <button
+    type="button"
+    className="open-tab"
+    aria-label="Build query in a new tab"
+    title="Build query in a new tab"
+    disabled={prompt.trim().length < 3}
+    onClick={onBuildInTab}
+  >
+    ↗
+  </button>
+</span>
         </form>
         {error && <p className="ai-error" role="alert">{error}</p>}
         {activeQuery && <QueryStrip label={ORIGIN_LABELS[origin]} query={activeQuery} />}
@@ -366,8 +384,12 @@ function ResultCard({ result, alt, saved, onToggleSave }) {
         {result.url && (
           <a className="primary-link" href={result.url} target="_blank" rel="noopener noreferrer">{result.linkLabel}</a>
         )}
-        <button type="button" onClick={copyCitation}>{citeLabel}</button>
-        <button type="button" aria-pressed={saved} onClick={() => onToggleSave(result.id)}>{saved ? 'Saved' : 'Save'}</button>
+        {SHOW_SAVE_AND_CITE_BUTTONS && (
+          <>
+            <button type="button" onClick={copyCitation}>{citeLabel}</button>
+            <button type="button" aria-pressed={saved} onClick={() => onToggleSave(result.id)}>{saved ? 'Saved' : 'Save'}</button>
+          </>
+        )}
       </div>
     </article>
   );
@@ -435,6 +457,10 @@ function Pagination({ page, total, onPage }) {
     </nav>
   );
 }
+
+const openInNewTab = (params) => {
+  window.open(`${window.location.pathname}?${new URLSearchParams(params)}`, '_blank', 'noopener');
+};
 
 // ---------------------------------------------------------------------------
 // App
@@ -579,7 +605,10 @@ export default function App() {
       } catch {
         // The config only labels demo mode and sets the page limit.
       }
-      if (URL_QUERY) {
+      if (URL_BUILD) {
+        setPrompt(URL_BUILD);
+        await buildAndSearch(URL_BUILD, DEFAULT_FILTERS, 'relevance');
+      } else if (URL_QUERY) {
         await runSearch({ query: URL_QUERY, page: 1, filters: DEFAULT_FILTERS, sort: 'relevance', prompt: URL_PROMPT, resetCf: true });
       } else if (isDemo) {
         setPrompt(EXAMPLE_PROMPT);
@@ -644,6 +673,7 @@ export default function App() {
         prompt={prompt}
         onPromptChange={setPrompt}
         onBuild={handleBuild}
+        onBuildInTab={() => openInNewTab({ build: prompt.trim() })}
         building={building}
         error={buildError}
         activeQuery={activeQuery}
@@ -662,10 +692,22 @@ export default function App() {
               placeholder={'("underwater" OR submerged) AND "basket weaving" ...'}
               onChange={(event) => setSearchInput(event.target.value)}
             />
-            <button type="submit">
+            <span className="split-button">
+  <button type="submit">
               <SearchIcon color="#FFFFFF" />
               Search
             </button>
+  <button
+              type="button"
+              className="open-tab"
+              aria-label="Search in a new tab"
+              title="Search in a new tab"
+              disabled={searchInput.trim() === ''}
+              onClick={() => openInNewTab({ q: searchInput.trim(), ...(prompt.trim() && { prompt: prompt.trim() }) })}
+            >
+              ↗
+            </button>
+</span>
           </form>
         </div>
       </header>
@@ -704,7 +746,9 @@ export default function App() {
             <ResultCard result={firstResult} saved={savedIds.has(firstResult.id)} onToggleSave={toggleSaved} />
           )}
 
-          {showCf && <CounterfactualGroup cf={cf} savedIds={savedIds} onToggleSave={toggleSaved} onRetry={handleRetry} />}
+          {showCf && !(cf.status === 'done' && cf.results.length === 0) && (
+            <CounterfactualGroup cf={cf} savedIds={savedIds} onToggleSave={toggleSaved} onRetry={handleRetry} />
+          )}
 
           {otherResults.map((result) => (
             <ResultCard key={result.id} result={result} saved={savedIds.has(result.id)} onToggleSave={toggleSaved} />

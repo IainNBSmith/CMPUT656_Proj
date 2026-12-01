@@ -37,6 +37,8 @@ Node 22 or newer is required (the scripts use `--env-file-if-exists`).
 - `DISPLAY_NAME`: the name in the header and browser tab. Default `"Marginalia"`.
 - `DISPLAY_LOGO`: optional image path or URL. When set it replaces the name and the default mark.
   Put a file in a `public/` folder and use `'/your-logo.svg'`.
+- `SHOW_SAVE_AND_CITE_BUTTONS`: `true` (default) shows the Save and Cite buttons on result cards.
+  Set to `false` to hide both buttons.
 
 - `DO_COUNTERFACTUAL_QUERIES`: `true` (default) shows the amber counterfactual block on every page. `false` turns
   it off completely: no counterfactual AI calls, no extra OpenAlex searches, no amber block, and results appear as
@@ -83,6 +85,7 @@ amber block is not shown. If only the counterfactual fails, the main results app
 The query text is sent to OpenAlex exactly as written. Nothing is translated.
 **OpenAlex rejects `*` wildcards in its default search**, so the AI is told not to use them; if you type one by
 hand you will see OpenAlex's error.
+Search results are limited to works with an abstract whose language is English.
 
 ## Rate limits and caching
 
