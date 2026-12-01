@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ALWAYS_RUN_COUNTERFACTUAL_QUERIES,
   DISPLAY_LOGO,
   DISPLAY_NAME,
   DO_COUNTERFACTUAL_QUERIES,
-  SHOW_SAVE_AND_CITE_BUTTONS,
+  REVEAL_COMPLEX_FEATURES,
 } from './config.js';
+import { linkLogging, logEvent, NAVIGATION_TYPE } from './log.js';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -46,6 +48,8 @@ const URL_PARAMS = new URLSearchParams(window.location.search);
 const URL_QUERY = URL_PARAMS.get('q')?.trim() ?? '';
 const URL_PROMPT = (URL_PARAMS.get('prompt')?.trim() ?? '').slice(0, 1000);
 const URL_BUILD = (URL_PARAMS.get('build')?.trim() ?? '').slice(0, 1000);
+// Which control opened this tab, for the log: "build-tab", "search-tab" or "counterfactual".
+const URL_SOURCE = (URL_PARAMS.get('src') ?? '').slice(0, 32);
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -322,7 +326,7 @@ function Filters({ filters, onChange }) {
   );
 }
 
-function ResultCard({ result, alt, saved, onToggleSave }) {
+function ResultCard({ result, alt, saved, onToggleSave, onOpen }) {
   const [expanded, setExpanded] = useState(false);
   const [citeLabel, setCiteLabel] = useState('Cite');
 
@@ -358,11 +362,11 @@ function ResultCard({ result, alt, saved, onToggleSave }) {
             <span>{result.year}</span>
           </>
         )}
-        {result.open && <span className="pill-open">Open access</span>}
+        {REVEAL_COMPLEX_FEATURES && result.open && <span className="pill-open">Open access</span>}
       </div>
       <h3 className="card-title">
         {result.url ? (
-          <a href={result.url} target="_blank" rel="noopener noreferrer">{result.title}</a>
+          <a href={result.url} target="_blank" rel="noopener noreferrer" {...linkLogging(() => onOpen('title'))}>{result.title}</a>
         ) : (
           result.title
         )}
@@ -380,11 +384,19 @@ function ResultCard({ result, alt, saved, onToggleSave }) {
           {expanded ? 'See less' : 'See more'}
         </button>
       )}
+      {result.keywords?.length > 0 && (
+        <div className="card-keywords">
+          <span className="card-keywords-label">Keywords</span>
+          {result.keywords.map((keyword) => (
+            <span key={keyword} className="tok">{keyword}</span>
+          ))}
+        </div>
+      )}
       <div className="card-actions">
         {result.url && (
-          <a className="primary-link" href={result.url} target="_blank" rel="noopener noreferrer">{result.linkLabel}</a>
+          <a className="primary-link" href={result.url} target="_blank" rel="noopener noreferrer" {...linkLogging(() => onOpen('button'))}>{result.linkLabel}</a>
         )}
-        {SHOW_SAVE_AND_CITE_BUTTONS && (
+        {REVEAL_COMPLEX_FEATURES && (
           <>
             <button type="button" onClick={copyCitation}>{citeLabel}</button>
             <button type="button" aria-pressed={saved} onClick={() => onToggleSave(result.id)}>{saved ? 'Saved' : 'Save'}</button>
@@ -396,9 +408,9 @@ function ResultCard({ result, alt, saved, onToggleSave }) {
 }
 
 // The amber block: results found with a separate, counterfactual search.
-function CounterfactualGroup({ cf, savedIds, onToggleSave, onRetry }) {
+function CounterfactualGroup({ cf, savedIds, onToggleSave, onRetry, onOpenSearch, onOpenResult }) {
   // The new tab gets the query and the counterfactual question, which fills its description box.
-  const openParams = new URLSearchParams({ q: cf.query });
+  const openParams = new URLSearchParams({ q: cf.query, src: 'counterfactual' });
   if (cf.question) openParams.set('prompt', cf.question);
   const openHref = `${window.location.pathname}?${openParams}`;
 
@@ -410,7 +422,7 @@ function CounterfactualGroup({ cf, savedIds, onToggleSave, onRetry }) {
           <span id="alt-term">{cf.query ? `Also searched: ${cf.query}` : 'Also searched: an alternative query'}</span>
         </div>
         {cf.query && (
-          <a className="alt-open" href={openHref} target="_blank" rel="noopener noreferrer">
+          <a className="alt-open" href={openHref} target="_blank" rel="noopener noreferrer" {...linkLogging(onOpenSearch)}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#6B3A03" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M7 17L17 7M9 7h8v8" />
             </svg>
@@ -432,8 +444,15 @@ function CounterfactualGroup({ cf, savedIds, onToggleSave, onRetry }) {
       {cf.status === 'done' && cf.results.length === 0 && (
         <p className="alt-note">This search found no additional papers.</p>
       )}
-      {cf.status === 'done' && cf.results.map((result) => (
-        <ResultCard key={result.id} result={result} alt saved={savedIds.has(result.id)} onToggleSave={onToggleSave} />
+      {cf.status === 'done' && cf.results.map((result, index) => (
+        <ResultCard
+          key={result.id}
+          result={result}
+          alt
+          saved={savedIds.has(result.id)}
+          onToggleSave={onToggleSave}
+          onOpen={(link) => onOpenResult(result, index + 1, link)}
+        />
       ))}
     </section>
   );
@@ -500,7 +519,7 @@ export default function App() {
     writeSaved(savedIds);
   }, [savedIds]);
 
-  const runSearch = useCallback(async ({ query, page: nextPage, filters: nextFilters, sort: nextSort, prompt: promptText, resetCf }) => {
+  const runSearch = useCallback(async ({ query, page: nextPage, filters: nextFilters, sort: nextSort, prompt: promptText, resetCf, trigger, source }) => {
     requestId.current += 1;
     const id = requestId.current;
     const isCurrent = () => id === requestId.current;
@@ -510,6 +529,17 @@ export default function App() {
       cfShown.current.clear();
       contextPrompt.current = promptText;
     }
+    logEvent('search', {
+      searchId: id,
+      trigger,
+      // Only searches started by the page's own address have these.
+      ...(source !== undefined && { source, navigation: NAVIGATION_TYPE }),
+      query,
+      prompt: contextPrompt.current,
+      page: nextPage,
+      filters: filterParams(nextFilters),
+      sort: nextSort,
+    });
     setActiveQuery(query);
     setPage(nextPage);
     // Nothing is shown for a page until everything for it has arrived: the
@@ -524,7 +554,7 @@ export default function App() {
     // request. The earlier pages' questions and queries are sent along so the new
     // ones are different.
     const cfPromise = (async () => {
-      if (!DO_COUNTERFACTUAL_QUERIES) return { ok: true, skipped: true };
+      if (!DO_COUNTERFACTUAL_QUERIES && !ALWAYS_RUN_COUNTERFACTUAL_QUERIES) return { ok: true };
       let entry = cfEntries.current.get(nextPage);
       if (!entry) {
         const earlier = [...cfEntries.current.entries()].sort((a, b) => a[0] - b[0]).map((item) => item[1]);
@@ -550,6 +580,7 @@ export default function App() {
     try {
       mainData = await mainPromise;
     } catch (error) {
+      logEvent('search_error', { searchId: id, stage: 'main', message: error.message });
       if (isCurrent()) setMain({ status: 'error', results: [], total: 0, error: error.message });
       return;
     }
@@ -558,8 +589,12 @@ export default function App() {
     if (!isCurrent()) return;
 
     setMain({ status: 'done', results: mainData.results, total: mainData.total, error: '' });
-    if (cfOutcome.skipped) {
-      // Counterfactual searches are switched off in config.js: nothing more to show.
+    const shown = { searchId: id, total: mainData.total, mainIds: mainData.results.map((result) => result.id) };
+    if (!DO_COUNTERFACTUAL_QUERIES) {
+      // Nothing more to show. With ALWAYS_RUN_COUNTERFACTUAL_QUERIES the search ran only so that
+      // the wait matches; a failure is logged because it can change that wait.
+      if (!cfOutcome.ok) logEvent('search_error', { searchId: id, stage: 'counterfactual', hidden: true, message: cfOutcome.message });
+      logEvent('results_shown', { ...shown, counterfactual: null });
     } else if (cfOutcome.ok) {
       // Leave out papers already in the main list or shown in another page's block.
       const exclude = new Set(mainData.results.map((result) => result.id));
@@ -569,14 +604,26 @@ export default function App() {
       const results = cfOutcome.found.results.filter((result) => !exclude.has(result.id)).slice(0, CF_SHOW);
       cfShown.current.set(nextPage, results.map((result) => result.id));
       setCf({ status: 'done', query: cfOutcome.query, question: cfOutcome.question, results, error: '' });
+      logEvent('results_shown', {
+        ...shown,
+        counterfactual: {
+          question: cfOutcome.question,
+          query: cfOutcome.query,
+          ids: results.map((result) => result.id),
+        },
+      });
     } else {
       // A search failure keeps the question and query that were already written for this page.
       const saved = cfEntries.current.get(nextPage);
       setCf({ status: 'error', query: saved?.query ?? '', question: saved?.question ?? '', results: [], error: cfOutcome.message });
+      logEvent('search_error', { searchId: id, stage: 'counterfactual', message: cfOutcome.message });
+      logEvent('results_shown', { ...shown, counterfactual: null });
     }
   }, []);
 
-  const buildAndSearch = useCallback(async (text, nextFilters, nextSort) => {
+  const buildAndSearch = useCallback(async (text, nextFilters, nextSort, trigger, source) => {
+    // Logged before the AI call, so questions whose build fails are recorded too.
+    logEvent('build_submitted', { trigger, ...(source !== undefined && { source, navigation: NAVIGATION_TYPE }), question: text });
     setBuilding(true);
     setBuildError('');
     try {
@@ -584,8 +631,9 @@ export default function App() {
       setSearchInput(data.query);
       setOrigin('ai');
       // Not awaited: the button only waits for the query itself; the page shows its own loading notice.
-      runSearch({ query: data.query, page: 1, filters: nextFilters, sort: nextSort, prompt: text, resetCf: true });
+      runSearch({ query: data.query, page: 1, filters: nextFilters, sort: nextSort, prompt: text, resetCf: true, trigger, source });
     } catch (error) {
+      logEvent('search_error', { stage: 'build', message: error.message });
       setBuildError(error.message);
     } finally {
       setBuilding(false);
@@ -607,12 +655,12 @@ export default function App() {
       }
       if (URL_BUILD) {
         setPrompt(URL_BUILD);
-        await buildAndSearch(URL_BUILD, DEFAULT_FILTERS, 'relevance');
+        await buildAndSearch(URL_BUILD, DEFAULT_FILTERS, 'relevance', 'url', URL_SOURCE);
       } else if (URL_QUERY) {
-        await runSearch({ query: URL_QUERY, page: 1, filters: DEFAULT_FILTERS, sort: 'relevance', prompt: URL_PROMPT, resetCf: true });
+        await runSearch({ query: URL_QUERY, page: 1, filters: DEFAULT_FILTERS, sort: 'relevance', prompt: URL_PROMPT, resetCf: true, trigger: 'url', source: URL_SOURCE });
       } else if (isDemo) {
         setPrompt(EXAMPLE_PROMPT);
-        await buildAndSearch(EXAMPLE_PROMPT, DEFAULT_FILTERS, 'relevance');
+        await buildAndSearch(EXAMPLE_PROMPT, DEFAULT_FILTERS, 'relevance', 'demo');
       }
     })();
   }, [runSearch, buildAndSearch]);
@@ -620,7 +668,7 @@ export default function App() {
   const handleBuild = (event) => {
     event.preventDefault();
     const text = prompt.trim();
-    if (text.length >= 3 && !building) buildAndSearch(text, filters, sort);
+    if (text.length >= 3 && !building) buildAndSearch(text, filters, sort, 'build');
   };
 
   const handleSearch = (event) => {
@@ -628,25 +676,49 @@ export default function App() {
     const query = searchInput.trim();
     if (query === '') return;
     setOrigin('manual');
-    runSearch({ query, page: 1, filters, sort, prompt: prompt.trim(), resetCf: true });
+    runSearch({ query, page: 1, filters, sort, prompt: prompt.trim(), resetCf: true, trigger: 'manual' });
   };
 
-  const handleSettings = (nextFilters, nextSort) => {
+  const handleSettings = (nextFilters, nextSort, trigger) => {
     setFilters(nextFilters);
     setSort(nextSort);
     if (activeQuery) {
-      runSearch({ query: activeQuery, page: 1, filters: nextFilters, sort: nextSort, prompt: contextPrompt.current, resetCf: false });
+      runSearch({ query: activeQuery, page: 1, filters: nextFilters, sort: nextSort, prompt: contextPrompt.current, resetCf: false, trigger });
     }
   };
 
   const handlePage = (nextPage) => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
-    runSearch({ query: activeQuery, page: nextPage, filters, sort, prompt: contextPrompt.current, resetCf: false });
+    runSearch({ query: activeQuery, page: nextPage, filters, sort, prompt: contextPrompt.current, resetCf: false, trigger: 'page' });
   };
 
   const handleRetry = () => {
-    runSearch({ query: activeQuery, page, filters, sort, prompt: contextPrompt.current, resetCf: false });
+    runSearch({ query: activeQuery, page, filters, sort, prompt: contextPrompt.current, resetCf: false, trigger: 'retry' });
   };
+
+  const handleBuildInTab = () => {
+    const question = prompt.trim();
+    logEvent('new_tab_opened', { source: 'build-tab', question });
+    openInNewTab({ build: question, src: 'build-tab' });
+  };
+
+  const handleSearchInTab = () => {
+    const query = searchInput.trim();
+    const question = prompt.trim();
+    logEvent('new_tab_opened', { source: 'search-tab', query, question });
+    openInNewTab({ q: query, ...(question && { prompt: question }), src: 'search-tab' });
+  };
+
+  const handleOpenCounterfactual = () => {
+    logEvent('new_tab_opened', { source: 'counterfactual', query: cf.query, question: cf.question });
+  };
+
+  // Results are cleared as soon as a new search starts, so the ones on screen always
+  // belong to the latest search.
+  const handleOpenResult = (list, result, rank, link) => {
+    logEvent('result_clicked', { searchId: requestId.current, list, page, rank, link, id: result.id, title: result.title });
+  };
+  const firstRank = (page - 1) * PER_PAGE + 1; // main ranks count on across pages
 
   const toggleSaved = (id) => {
     setSavedIds((previous) => {
@@ -673,7 +745,7 @@ export default function App() {
         prompt={prompt}
         onPromptChange={setPrompt}
         onBuild={handleBuild}
-        onBuildInTab={() => openInNewTab({ build: prompt.trim() })}
+        onBuildInTab={handleBuildInTab}
         building={building}
         error={buildError}
         activeQuery={activeQuery}
@@ -703,7 +775,7 @@ export default function App() {
               aria-label="Search in a new tab"
               title="Search in a new tab"
               disabled={searchInput.trim() === ''}
-              onClick={() => openInNewTab({ q: searchInput.trim(), ...(prompt.trim() && { prompt: prompt.trim() }) })}
+              onClick={handleSearchInTab}
             >
               ↗
             </button>
@@ -713,14 +785,14 @@ export default function App() {
       </header>
 
       <div className="body">
-        <Filters filters={filters} onChange={(next) => handleSettings(next, sort)} />
+        <Filters filters={filters} onChange={(next) => handleSettings(next, sort, 'filter')} />
 
         <main className="results">
           <div className="results-bar">
             <p className="results-count" role="status">{countText}</p>
             <div className="sort">
               <label htmlFor="sort">Sort by</label>
-              <select id="sort" value={sort} onChange={(event) => handleSettings(filters, event.target.value)}>
+              <select id="sort" value={sort} onChange={(event) => handleSettings(filters, event.target.value, 'sort')}>
                 <option value="relevance">Relevance</option>
                 <option value="date">Date</option>
                 {/*<option value="citations">Citations</option>*/}
@@ -735,7 +807,7 @@ export default function App() {
             </p>
           )}
           {main.status === 'loading' && (
-            <p className="notice" role="status">{DO_COUNTERFACTUAL_QUERIES ? 'Searching...' : 'Searching…'}</p>
+            <p className="notice" role="status">Searching…</p>
           )}
           {main.status === 'error' && <p className="notice notice-error" role="alert">{main.error}</p>}
           {main.status === 'done' && main.results.length === 0 && (
@@ -743,15 +815,33 @@ export default function App() {
           )}
 
           {firstResult && (
-            <ResultCard result={firstResult} saved={savedIds.has(firstResult.id)} onToggleSave={toggleSaved} />
+            <ResultCard
+              result={firstResult}
+              saved={savedIds.has(firstResult.id)}
+              onToggleSave={toggleSaved}
+              onOpen={(link) => handleOpenResult('main', firstResult, firstRank, link)}
+            />
           )}
 
           {showCf && !(cf.status === 'done' && cf.results.length === 0) && (
-            <CounterfactualGroup cf={cf} savedIds={savedIds} onToggleSave={toggleSaved} onRetry={handleRetry} />
+            <CounterfactualGroup
+              cf={cf}
+              savedIds={savedIds}
+              onToggleSave={toggleSaved}
+              onRetry={handleRetry}
+              onOpenSearch={handleOpenCounterfactual}
+              onOpenResult={(result, rank, link) => handleOpenResult('counterfactual', result, rank, link)}
+            />
           )}
 
-          {otherResults.map((result) => (
-            <ResultCard key={result.id} result={result} saved={savedIds.has(result.id)} onToggleSave={toggleSaved} />
+          {otherResults.map((result, index) => (
+            <ResultCard
+              key={result.id}
+              result={result}
+              saved={savedIds.has(result.id)}
+              onToggleSave={toggleSaved}
+              onOpen={(link) => handleOpenResult('main', result, firstRank + index + 1, link)}
+            />
           ))}
 
           <Pagination page={page} total={totalPages} onPage={handlePage} />

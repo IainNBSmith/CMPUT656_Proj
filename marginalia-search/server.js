@@ -21,7 +21,7 @@ import OpenAI from 'openai';
 //   false -> a local Ollama server (needs `ollama pull gemma4`)
 const USE_REMOTE_PROVIDER = true;
 
-const OPENAI_MODEL = 'gpt-5.5';
+const OPENAI_MODEL = 'gpt-6-luna';
 const OLLAMA_MODEL = 'gemma4';
 const OLLAMA_BASE_URL = process.env.OLLAMA_BASE_URL || 'http://localhost:11434';
 
@@ -58,6 +58,10 @@ const SEARCH_CACHE_MAX_ENTRIES = 300;
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(ROOT, 'dist');
 const PROMPT_DIR = path.join(ROOT, 'prompts');
+
+// Where interaction logs are written, one .jsonl file per participant. Empty means no logging.
+// It must be outside this folder: Vite serves files from here in --dev mode.
+const LOG_DIR = process.env.LOG_DIR ? path.resolve(process.env.LOG_DIR) : '';
 
 // ---------------------------------------------------------------------------
 // Small helpers
@@ -300,6 +304,7 @@ const SELECT_FIELDS = [
   'authorships',
   'biblio',
   'cited_by_count',
+  'keywords',
   'abstract_inverted_index',
 ].join(',');
 
@@ -372,6 +377,7 @@ function normaliseWork(work) {
     linkLabel: pdf ? 'Read PDF' : 'View article',
     abstract: abstract ?? ABSTRACT_UNAVAILABLE_TEXT,
     abstractAvailable: abstract !== null,
+    keywords: (work.keywords ?? []).map((keyword) => keyword.display_name).filter(Boolean),
   };
 }
 
@@ -627,6 +633,15 @@ if (!DEMO_MODE) {
   }
 }
 
+if (LOG_DIR) {
+  const relative = path.relative(ROOT, LOG_DIR);
+  if (relative.split(path.sep)[0] !== '..' && !path.isAbsolute(relative)) {
+    console.error('LOG_DIR must be outside the project folder, because --dev mode can serve files from it.');
+    process.exit(1);
+  }
+  fs.mkdirSync(LOG_DIR, { recursive: true });
+}
+
 const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '32kb' }));
@@ -670,6 +685,19 @@ app.get('/api/search', async (req, res) => {
   res.json(DEMO_MODE ? demoSearch(params) : await searchOpenAlex(params));
 });
 
+// Interaction logging (src/log.js). No IP address or user agent is recorded.
+app.post('/api/log', async (req, res) => {
+  if (!LOG_DIR) throw new HttpError(503, 'LOG_DIR is not set, so nothing is being logged.');
+  const { pid, tabId, seq, clientTime, event, data } = req.body ?? {};
+  // The ID becomes a file name, so nothing but these characters is accepted.
+  if (typeof pid !== 'string' || !/^[A-Za-z0-9_-]{1,32}$/.test(pid) || typeof event !== 'string') {
+    throw new HttpError(400, 'Invalid log entry.');
+  }
+  const entry = { serverTime: new Date().toISOString(), pid, tabId, seq, clientTime, event, data };
+  await fs.promises.appendFile(path.join(LOG_DIR, `${pid}.jsonl`), `${JSON.stringify(entry)}\n`);
+  res.status(204).end();
+});
+
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Not found.' });
 });
@@ -698,5 +726,6 @@ app.use((error, _req, res, _next) => {
 app.listen(PORT, () => {
   const provider = USE_REMOTE_PROVIDER ? `OpenAI (${OPENAI_MODEL})` : `Ollama (${OLLAMA_MODEL})`;
   console.log(`Marginalia running at http://localhost:${PORT}`);
+  console.log(LOG_DIR ? `Interaction logs: ${LOG_DIR}` : 'Interaction logs: OFF (LOG_DIR is not set)');
   console.log(DEMO_MODE ? 'Mode: DEMO (sample papers, no AI or network calls)' : `Mode: live. AI provider: ${provider}`);
 });

@@ -37,12 +37,13 @@ Node 22 or newer is required (the scripts use `--env-file-if-exists`).
 - `DISPLAY_NAME`: the name in the header and browser tab. Default `"Marginalia"`.
 - `DISPLAY_LOGO`: optional image path or URL. When set it replaces the name and the default mark.
   Put a file in a `public/` folder and use `'/your-logo.svg'`.
-- `SHOW_SAVE_AND_CITE_BUTTONS`: `true` (default) shows the Save and Cite buttons on result cards.
-  Set to `false` to hide both buttons.
+- `REVEAL_COMPLEX_FEATURES`: `true` (default) shows the Save and Cite buttons on result cards.
+  Set to `false` to hide both buttons and the green "Open access" label. The "Open access only" filter stays.
 
-- `DO_COUNTERFACTUAL_QUERIES`: `true` (default) shows the amber counterfactual block on every page. `false` turns
-  it off completely: no counterfactual AI calls, no extra OpenAlex searches, no amber block, and results appear as
-  soon as the main search returns.
+- `DO_COUNTERFACTUAL_QUERIES`: `true` (default) shows the amber counterfactual block on every page. `false` hides it.
+- `ALWAYS_RUN_COUNTERFACTUAL_QUERIES`: only matters when `DO_COUNTERFACTUAL_QUERIES` is `false`. `true` (default)
+  still runs the counterfactual AI calls and search on every page, without showing them, so both settings wait on
+  the same work. `false` runs none of it, and results appear as soon as the main search returns.
 
 **Backend** (constants at the top of `server.js`)
 
@@ -58,7 +59,7 @@ Node 22 or newer is required (the scripts use `--env-file-if-exists`).
 is needed. See `prompts/README.md` for what each file does and which `{{placeholders}}` it may use.
 
 **Environment** (`.env`): `PORT`, `OPENAI_API_KEY`, `OLLAMA_BASE_URL`, `OPENALEX_API_KEY` (optional but
-recommended), `OPENALEX_MAILTO` (optional).
+recommended), `OPENALEX_MAILTO` (optional), `LOG_DIR` (optional, see below).
 
 ## How the AI calls work
 
@@ -103,6 +104,25 @@ results), so the server protects itself:
 The AI-written question and query for each page are also kept in the browser, so revisiting a page makes no AI
 calls either. The numbers are constants at the top of `server.js` (`OPENALEX_MIN_GAP_MS`, `OPENALEX_RETRIES`,
 `SEARCH_CACHE_TTL_MS`, `SEARCH_CACHE_MAX_ENTRIES`). The cache is cleared when the server restarts.
+
+## Interaction logging
+
+Set `LOG_DIR` in `.env` to a folder outside this project, then start each session at `/?pid=P01` (letters,
+digits, `_` and `-`). Events are appended to `LOG_DIR/P01.jsonl`, one JSON object per line. The ID is remembered
+by the browser until another `?pid=` is opened, so always start the next participant with their own link. Without
+one, events go to `unassigned.jsonl`. The server prints the log folder, or `OFF`, when it starts.
+
+| Event | Recorded |
+| --- | --- |
+| `build_submitted` | The question, before the AI is called |
+| `search` | `trigger` (`build`, `manual`, `filter`, `sort`, `page`, `retry`, `url`, `demo`), query, question, page, filters, sort. `url` searches also have `source` and `navigation` (`reload` marks a refresh) |
+| `results_shown` | Paper IDs in order, and the counterfactual question, query and IDs |
+| `result_clicked` | Paper, list (`main` or `counterfactual`), page, rank, title or button link |
+| `new_tab_opened` | Which control (`build-tab`, `search-tab`, `counterfactual`), query, question |
+| `search_error` | Stage (`build`, `main`, `counterfactual`) and message. `hidden` marks a counterfactual the participant was never shown |
+
+`searchId` counts within a tab, so identify a search by `tabId` and `searchId` together. Sort a tab's events by
+`seq`: requests can reach the server out of order. Links opened from the right-click menu are not recorded.
 
 ## Demo mode
 

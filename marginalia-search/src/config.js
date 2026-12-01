@@ -10,10 +10,19 @@ export const DISPLAY_LOGO = '';
 
 // Counterfactual searches. When true, every page of results also shows an amber
 // block: an example counterfactual question, a search written from it, and that
-// search's results. When false, none of that runs: no extra AI calls, no extra
-// OpenAlex searches, and no amber block. Does not affect the "Use as main search"
-// hand-off from an existing link.
+// search's results. When false, there is no amber block; whether the searches still
+// run is set by ALWAYS_RUN_COUNTERFACTUAL_QUERIES below. Does not affect the "Use as
+// main search" hand-off from an existing link.
 export const DO_COUNTERFACTUAL_QUERIES = true;
 
-// Result-card actions. Set to false to hide the Save and Cite buttons.
-export const SHOW_SAVE_AND_CITE_BUTTONS = false;
+// Only matters when DO_COUNTERFACTUAL_QUERIES is false. When true, the counterfactual
+// question, query and search still run on every page but are never shown, so a search
+// takes as long as it does with counterfactuals on. When false, none of it runs: no
+// extra AI calls and no extra OpenAlex searches.
+// NOTE: this condition is set to control for variable query time, since I believed that 
+//        setting a constant time would not be appropriate.
+export const ALWAYS_RUN_COUNTERFACTUAL_QUERIES = true;
+
+// Result-card extras. Set to false to hide the Save and Cite buttons and the green
+// "Open access" label. The "Open access only" filter is always available.
+export const REVEAL_COMPLEX_FEATURES = false;

@@ -639,6 +639,28 @@ a:hover {
   cursor: pointer;
 }
 
+.card-keywords {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.card-keywords-label {
+  margin-right: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* The boxes themselves are the query strip's .tok; its white text is inherited there. */
+.card-keywords .tok {
+  color: #fff;
+}
+
 .card-actions {
   display: flex;
   flex-wrap: wrap;
