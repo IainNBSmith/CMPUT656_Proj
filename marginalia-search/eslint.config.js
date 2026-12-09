@@ -8,7 +8,7 @@ export default [
   js.configs.recommended,
   {
     // Node-side files: the server and the tool configs.
-    files: ['server.js', '*.config.js'],
+    files: ['server.js', '*.config.js', 'scripts/**/*.js'],
     languageOptions: {
       ecmaVersion: 'latest',
       sourceType: 'module',

@@ -1,0 +1,11 @@
+participant_id,counterfactual
+P-01,false
+P-02,true
+P-03,false
+P-04,false
+P-05,true
+P-06,true
+P-07,false
+P-08,false
+P-09,true
+P-10,true
