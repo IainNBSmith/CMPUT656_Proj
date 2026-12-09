@@ -1,12 +1,11 @@
 Format rules:
-- Design the query to return at least 50 search results on a typical academic literature search engine.
-- Queries should include relevant exact search terms extracted from the question.
+- Queries are made of relevant terms extrapolated from the input question. Queries are designed to search keywords, titles, and abstracts from academic papers.
 - Reply with the query only, on a single line. No explanation and no labels.
 - Any required thinking can be done prior to the final response, do not use the final response to do thinking.
 - Use only AND, OR, and NOT in capital letters, alongside parentheses.
 - Join the main search terms with AND. 
 - Inside each pair of parentheses, list 0 to 3 synonyms, variants, or related acronyms alongside the main search terms joined with OR. 
-- Search terms to be left out of the search are proceded by NOT.
+- Search terms to be left out of results are proceded by NOT.
 - Use 3 to 5 search term groups.
 - To optimize for the search engine, use less than 15 search terms + variants overall in any given search.
 - Put every multi-word phrase and every hyphenated term in double quotes, but if a simpler term or a single word works, then prioritize using that instead.

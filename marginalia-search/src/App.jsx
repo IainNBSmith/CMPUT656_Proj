@@ -5,8 +5,9 @@ import {
   DISPLAY_NAME,
   DO_COUNTERFACTUAL_QUERIES,
   REVEAL_COMPLEX_FEATURES,
+  STUDY_MODE,
 } from './config.js';
-import { linkLogging, logEvent, NAVIGATION_TYPE } from './log.js';
+import { linkLogging, logEvent, NAVIGATION_TYPE, PARTICIPANT_ID } from './log.js';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -504,7 +505,11 @@ export default function App() {
   // The page limit comes from the server (MAX_PAGES in server.js); 1 until it is known.
   const [maxPages, setMaxPages] = useState(1);
   const [savedIds, setSavedIds] = useState(readSaved);
+  // STUDY_MODE: the page stays hidden until this participant's condition is known.
+  const [study, setStudy] = useState({ status: STUDY_MODE ? 'checking' : 'ready', message: '' });
 
+  // Whether counterfactuals are shown: from config.js, or the participant list in STUDY_MODE.
+  const showCounterfactuals = useRef(DO_COUNTERFACTUAL_QUERIES);
   const started = useRef(false);
   const requestId = useRef(0);
   const contextPrompt = useRef('');
@@ -554,7 +559,7 @@ export default function App() {
     // request. The earlier pages' questions and queries are sent along so the new
     // ones are different.
     const cfPromise = (async () => {
-      if (!DO_COUNTERFACTUAL_QUERIES && !ALWAYS_RUN_COUNTERFACTUAL_QUERIES) return { ok: true };
+      if (!showCounterfactuals.current && !ALWAYS_RUN_COUNTERFACTUAL_QUERIES) return { ok: true };
       let entry = cfEntries.current.get(nextPage);
       if (!entry) {
         const earlier = [...cfEntries.current.entries()].sort((a, b) => a[0] - b[0]).map((item) => item[1]);
@@ -590,7 +595,7 @@ export default function App() {
 
     setMain({ status: 'done', results: mainData.results, total: mainData.total, error: '' });
     const shown = { searchId: id, total: mainData.total, mainIds: mainData.results.map((result) => result.id) };
-    if (!DO_COUNTERFACTUAL_QUERIES) {
+    if (!showCounterfactuals.current) {
       // Nothing more to show. With ALWAYS_RUN_COUNTERFACTUAL_QUERIES the search ran only so that
       // the wait matches; a failure is logged because it can change that wait.
       if (!cfOutcome.ok) logEvent('search_error', { searchId: id, stage: 'counterfactual', hidden: true, message: cfOutcome.message });
@@ -652,6 +657,19 @@ export default function App() {
         if (Number.isInteger(config.maxPages)) setMaxPages(config.maxPages);
       } catch {
         // The config only labels demo mode and sets the page limit.
+      }
+      if (STUDY_MODE) {
+        // Settled before any search, including the one a new tab starts with.
+        try {
+          if (PARTICIPANT_ID === 'unassigned') throw new Error('This link has no participant ID.');
+          const participant = await api(`/api/participant?${new URLSearchParams({ pid: PARTICIPANT_ID })}`);
+          showCounterfactuals.current = participant.counterfactual;
+          setStudy({ status: 'ready', message: '' });
+        } catch (error) {
+          console.error('Participant check failed:', error.message);
+          setStudy({ status: 'error', message: error.message });
+          return;
+        }
       }
       if (URL_BUILD) {
         setPrompt(URL_BUILD);
@@ -738,6 +756,22 @@ export default function App() {
     if (main.total === 0) return 'No results';
     return `${main.total.toLocaleString('en-US')} ${main.total === 1 ? 'result' : 'results'}`;
   })();
+
+  if (study.status !== 'ready') {
+    return (
+      <div className="page">
+        <main className="study-gate">
+          {study.status === 'checking' ? (
+            <p className="notice" role="status">Loading…</p>
+          ) : (
+            <p className="notice notice-error" role="alert">
+              This link could not be matched to a study participant. Please ask the researcher for your link.
+            </p>
+          )}
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="page">

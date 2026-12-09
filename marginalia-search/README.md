@@ -40,6 +40,8 @@ Node 22 or newer is required (the scripts use `--env-file-if-exists`).
 - `REVEAL_COMPLEX_FEATURES`: `true` shows the Save and Cite buttons and the green "Open access" label on result
   cards. `false` (current) hides all three. The "Open access only" filter stays either way.
 - `DO_COUNTERFACTUAL_QUERIES`: `true` (default) shows the amber counterfactual block on every page. `false` hides it.
+- `STUDY_MODE`: `false` (current) uses `DO_COUNTERFACTUAL_QUERIES`. `true` ignores it and takes each participant's
+  condition from the participant list instead (see "Running a participant study").
 - `ALWAYS_RUN_COUNTERFACTUAL_QUERIES`: only matters when `DO_COUNTERFACTUAL_QUERIES` is `false`. `true` (default)
   still runs the counterfactual AI calls and search on every page, without showing them, so both settings wait on
   the same work. `false` runs none of it, and results appear as soon as the main search returns.
@@ -58,7 +60,7 @@ Node 22 or newer is required (the scripts use `--env-file-if-exists`).
 is needed. See `prompts/README.md` for what each file does and which `{{placeholders}}` it may use.
 
 **Environment** (`.env`): `PORT`, `OPENAI_API_KEY`, `OLLAMA_BASE_URL`, `OPENALEX_API_KEY` (optional but
-recommended), `OPENALEX_MAILTO` (optional), `LOG_DIR` (optional, see below).
+recommended), `OPENALEX_MAILTO` (optional), `LOG_DIR` (optional, see below), `PARTICIPANTS_CSV` (optional, see below).
 
 ## How the AI calls work
 
@@ -136,7 +138,28 @@ one, events go to `unassigned.jsonl`. The server prints the log folder, or `OFF`
 
 ### Choosing the condition
 
-Set these in `src/config.js`, then run `npm run build` and refresh any open page. Do not rebuild during a session.
+**With a participant list (recommended).** Set `STUDY_MODE = true` in `src/config.js` and run `npm run build`.
+Each participant's condition then comes from `participants.csv` in this folder, or from the file named by
+`PARTICIPANTS_CSV` in `.env`:
+
+```
+participant_id,counterfactual
+P-01,true
+P-02,false
+```
+
+- `counterfactual` may be `true`/`false`, `yes`/`no` or `1`/`0`. IDs must match the `?pid=` exactly, including
+  capitals. A file saved from Excel works.
+- The list is read on every page load, so participants can be added during the study without a restart. The
+  condition is fixed when a tab opens; tabs opened from it look the ID up again.
+- A link with no ID, an ID not in the list, or a broken list shows "This link could not be matched to a study
+  participant" instead of the search page. The server says what is wrong when it starts and in the browser console.
+- Both conditions can run on one server at the same time.
+- The list is the record of each participant's condition: the logs do not include it. Keep a copy with the logs.
+- The included `participants.csv` holds two test IDs. Replace it, or point `PARTICIPANTS_CSV` at your own list.
+  In `npm run dev`, files in this folder can be downloaded, including the list, so run sessions with `npm start`.
+
+**Without a list.** With `STUDY_MODE = false`, the whole build uses one condition:
 
 | Condition | `DO_COUNTERFACTUAL_QUERIES` | `ALWAYS_RUN_COUNTERFACTUAL_QUERIES` |
 | --- | --- | --- |
@@ -144,17 +167,23 @@ Set these in `src/config.js`, then run `npm run build` and refresh any open page
 | Control, with matching waits | `false` | `true` |
 | Control, without matching waits | `false` | `false` |
 
-- **The logs do not record the condition.** Write it down for each participant.
+Change these, run `npm run build` and refresh any open page. Do not rebuild during a session. The logs do not
+record the condition, so write it down for each participant. To run both conditions at once, use two copies of the
+project with different `PORT` values. They do not share the OpenAlex limit (4 requests per second each), so
+OpenAlex may return more 429 errors.
+
+**Either way:**
+
+- `ALWAYS_RUN_COUNTERFACTUAL_QUERIES` applies to every participant without counterfactuals.
 - A hidden counterfactual that fails can change the wait. It is logged as a `search_error` with `hidden: true`.
-- One build has one condition. To run both at once, use two copies of the project with different `PORT` values.
-  They do not share the OpenAlex limit (4 requests per second each), so OpenAlex may return more 429 errors.
 - Keep the AI model and the files in `prompts/` unchanged for the whole study, or record what each participant used.
 
 ### Before each session
 
 1. Run `npm start`, not `npm run dev`. Check that it prints the log folder rather than `Interaction logs: OFF`:
    with logging off, the app looks normal but nothing is saved.
-2. Open `/?pid=TEST`, build a query and click a result. This also checks the OpenAI key.
+2. Open `/?pid=TEST`, build a query and click a result. This also checks the OpenAI key. With `STUDY_MODE`, check
+   that the server printed the number of participants, and add a `TEST` row to the list (or test with a real ID).
 3. Check that `TEST.jsonl` in the log folder has new lines, then delete that file.
 
 ### During a session

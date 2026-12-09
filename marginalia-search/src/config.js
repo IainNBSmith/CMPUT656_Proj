@@ -12,8 +12,15 @@ export const DISPLAY_LOGO = '';
 // block: an example counterfactual question, a search written from it, and that
 // search's results. When false, there is no amber block; whether the searches still
 // run is set by ALWAYS_RUN_COUNTERFACTUAL_QUERIES below. Does not affect the "Use as
-// main search" hand-off from an existing link.
+// main search" hand-off from an existing link. Ignored when STUDY_MODE is true.
 export const DO_COUNTERFACTUAL_QUERIES = true;
+
+// Study sessions. When true, DO_COUNTERFACTUAL_QUERIES is ignored: each participant's
+// condition comes from the participant list (participants.csv, or PARTICIPANTS_CSV in
+// .env), looked up by the ?pid= in their link. A link with no ID, or an ID not in the
+// list, shows a message instead of the search page.
+// ALWAYS_RUN_COUNTERFACTUAL_QUERIES still applies to participants without counterfactuals.
+export const STUDY_MODE = true;
 
 // Only matters when DO_COUNTERFACTUAL_QUERIES is false. When true, the counterfactual
 // question, query and search still run on every page but are never shown, so a search

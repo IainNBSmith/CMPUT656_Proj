@@ -63,6 +63,11 @@ const PROMPT_DIR = path.join(ROOT, 'prompts');
 // It must be outside this folder: Vite serves files from here in --dev mode.
 const LOG_DIR = process.env.LOG_DIR ? path.resolve(process.env.LOG_DIR) : '';
 
+// Which participants see counterfactuals, used when STUDY_MODE is true in src/config.js.
+// A CSV with the columns participant_id and counterfactual (true or false). It is read on
+// every request, so edits apply without a restart.
+const PARTICIPANTS_CSV = path.resolve(process.env.PARTICIPANTS_CSV || path.join(ROOT, 'participants.csv'));
+
 // ---------------------------------------------------------------------------
 // Small helpers
 // ---------------------------------------------------------------------------
@@ -642,12 +647,62 @@ if (LOG_DIR) {
   fs.mkdirSync(LOG_DIR, { recursive: true });
 }
 
+const CONDITION_VALUES = { true: true, yes: true, 1: true, false: false, no: false, 0: false };
+
+// Returns a Map of participant ID -> whether they see counterfactuals.
+async function readParticipants() {
+  let text;
+  try {
+    text = await fs.promises.readFile(PARTICIPANTS_CSV, 'utf8');
+  } catch {
+    throw new HttpError(503, `Could not read the participant list (${PARTICIPANTS_CSV}).`);
+  }
+  const name = path.basename(PARTICIPANTS_CSV);
+  const rows = text
+    .replace(/^\uFEFF/, '') // Excel adds a byte-order mark
+    .split(/\r?\n/)
+    .map((line, index) => ({ line: index + 1, cells: line.split(',').map((cell) => cell.trim().replace(/^"(.*)"$/, '$1')) }))
+    .filter((row) => row.cells.some((cell) => cell !== ''));
+  const header = rows.shift()?.cells.map((cell) => cell.toLowerCase()) ?? [];
+  const idColumn = header.indexOf('participant_id');
+  const conditionColumn = header.indexOf('counterfactual');
+  if (idColumn < 0 || conditionColumn < 0) {
+    throw new HttpError(500, `${name} needs the columns participant_id and counterfactual.`);
+  }
+  const participants = new Map();
+  for (const { line, cells } of rows) {
+    const id = cells[idColumn] ?? '';
+    const condition = CONDITION_VALUES[(cells[conditionColumn] ?? '').toLowerCase()];
+    if (id === '') throw new HttpError(500, `${name} line ${line}: participant_id is empty.`);
+    if (participants.has(id)) throw new HttpError(500, `${name} line ${line}: ${id} is listed twice.`);
+    if (condition === undefined) throw new HttpError(500, `${name} line ${line}: counterfactual must be true or false.`);
+    participants.set(id, condition);
+  }
+  return participants;
+}
+
+try {
+  const participants = await readParticipants();
+  console.log(`Participant list: ${PARTICIPANTS_CSV} (${participants.size} participants)`);
+} catch (error) {
+  // Only needed with STUDY_MODE, so a missing or broken list is reported, not fatal.
+  console.warn(`Participant list: ${error.message}`);
+}
+
 const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '32kb' }));
 
 app.get('/api/config', (_req, res) => {
   res.json({ demo: DEMO_MODE, maxPages: MAX_PAGES });
+});
+
+// STUDY_MODE: the condition for one participant. Only that participant's entry is sent.
+app.get('/api/participant', async (req, res) => {
+  const pid = singleValue(req.query.pid, 'pid') ?? '';
+  const counterfactual = (await readParticipants()).get(pid);
+  if (counterfactual === undefined) throw new HttpError(404, `${pid || 'This ID'} is not in the participant list.`);
+  res.json({ pid, counterfactual });
 });
 
 // Call 1: the main search terms.

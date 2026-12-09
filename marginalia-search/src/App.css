@@ -529,6 +529,12 @@ a:hover {
   color: var(--ink-2);
 }
 
+.study-gate {
+  max-width: 640px;
+  margin: 64px auto;
+  padding-inline: 16px;
+}
+
 .notice-error {
   border-color: #e7b3ab;
   background: #fdecea;

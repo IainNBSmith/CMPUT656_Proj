@@ -21,6 +21,7 @@ function resolvePid() {
 }
 
 const pid = resolvePid();
+export const PARTICIPANT_ID = pid; // "unassigned" when there is none
 // One per page load. crypto.randomUUID is not used: it is missing on plain-http LAN addresses.
 const tabId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 let seq = 0;
